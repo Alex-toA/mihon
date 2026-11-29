@@ -347,49 +347,34 @@ class LocalSource(
 
             targetFile?.let(Format.Companion::valueOf)
                 ?: throw Exception(context.stringResource(MR.strings.chapter_not_found))
-        } catch (e: Format.UnknownFormatException) {
-            throw Exception(context.stringResource(MR.strings.local_invalid_format))
-        } catch (e: Exception) {
-            throw e
-        }
-    }
-    private fun updateCover(chapter: SChapter, manga: SManga): UniFile? {
-        return try {
-            when (val format = getFormat(chapter)) {
-                is Format.Directory -> {
-                    val entry = format.file.listFiles()
-                        ?.sortedWith { f1, f2 ->
-                            f1.name.orEmpty().compareToCaseInsensitiveNaturalOrder(
-                                f2.name.orEmpty(),
-                            )
-                        }
-                        ?.find {
-                            !it.isDirectory && ImageUtil.isImage(it.name) { it.openInputStream() }
-                        }
-                    entry?.let { coverManager.update(manga, it.openInputStream()) }
-                }
-                is Format.Archive -> {
-                    format.file.archiveReader(context).use { reader ->
-                        val entry = reader.useEntries { entries ->
-                            entries
-                                .sortedWith { f1, f2 -> f1.name.compareToCaseInsensitiveNaturalOrder(f2.name) }
-                                .find { it.isFile && ImageUtil.isImage(it.name) { reader.getInputStream(it.name)!! } }
-                        }
-                        entry?.let { coverManager.update(manga, reader.getInputStream(it.name)!!) }
+private fun updateCover(chapter: SChapter, manga: SManga): UniFile? {
+    return try {
+        when (val format = getFormat(chapter)) {
+            is Format.Directory -> {
+                val entry = format.file.listFiles()
+                    ?.sortedWith { f1, f2 ->
+                        f1.name.orEmpty().compareToCaseInsensitiveNaturalOrder(
+                            f2.name.orEmpty(),
+                        )
                     }
-                }
-                is Format.Epub -> {
-                    format.file.epubReader(context).use { epub ->
-                        val entry = epub.getImagesFromPages().firstOrNull()
-                        entry?.let { coverManager.update(manga, epub.getInputStream(it)!!) }
-                    }
+                entry?.firstOrNull { file ->
+                    val name = file.name.orEmpty().lowercase()
+                    name.endsWith(".jpg") ||
+                    name.endsWith(".jpeg") ||
+                    name.endsWith(".png") ||
+                    name.endsWith(".webp")
                 }
             }
-        } catch (e: Throwable) {
-            logcat(LogPriority.ERROR, e) { "Error updating cover for ${manga.title}" }
-            null
+            is Format.Archive -> null
+            is Format.Epub -> null
+            else -> null
         }
+    } catch (e: Format.UnknownFormatException) {
+        throw Exception(context.stringResource(MR.strings.local_invalid_format))
+    } catch (e: Exception) {
+        throw e
     }
+}
     companion object {
         const val ID = 0L
         const val HELP_URL = "https://mihon.app/docs/guides/local-source/"
