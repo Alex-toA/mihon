@@ -13,9 +13,13 @@ class StoragePreferences(
     folderProvider: FolderProvider,
     preferenceStore: PreferenceStore,
 ) {
-
     val baseStorageDirectory: Preference<String> = preferenceStore.getString(
         Preference.appStateKey("storage_dir"),
         folderProvider.path(),
+    )
+
+    val localStorageDirectory: Preference<String> = preferenceStore.getString(
+        Preference.appStateKey("local_source_storage_uri"),
+        defaultValue = "",
     )
 }
