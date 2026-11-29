@@ -24,18 +24,13 @@ import java.util.concurrent.ConcurrentHashMap
 class StorageManager(
     @AppCoroutineScope private val scope: CoroutineScope,
     private val context: Context,
-    storagePreferences: StoragePreferences,
+    private val storagePreferences: StoragePreferences,
 ) {
-
     @Volatile
     private var baseDirLazy: Lazy<UniFile?> = lazy { getBaseDir(storagePreferences.baseStorageDirectory.get()) }
     private val baseDir: UniFile?
         get() = baseDirLazy.value
-
-    // On SAF, createDirectory lists the whole base directory to find an existing child, so a resolved child
-    // is reused while it's under the current base directory and still exists; it can be deleted outside the app
     private val childDirectories = ConcurrentHashMap<String, Pair<UniFile, UniFile>>()
-
     private val _changes: Channel<Unit> = Channel(Channel.UNLIMITED)
     val changes = _changes.receiveAsFlow()
         .shareIn(scope, SharingStarted.Lazily, 1)
@@ -48,13 +43,16 @@ class StorageManager(
                 baseDirLazy = lazyOf(getBaseDir(uri))
                 baseDir?.let { parent ->
                     parent.createDirectory(AUTOMATIC_BACKUPS_PATH)
-                    parent.createDirectory(LOCAL_SOURCE_PATH)
                     parent.createDirectory(DOWNLOADS_PATH).also {
                         DiskUtil.createNoMediaFile(it, context)
                     }
                 }
                 _changes.send(Unit)
             }
+            .launchIn(scope)
+
+        storagePreferences.localStorageDirectory.changes()
+            .onEach { _changes.send(Unit) }
             .launchIn(scope)
     }
 
@@ -72,6 +70,15 @@ class StorageManager(
     }
 
     fun getLocalSourceDirectory(): UniFile? {
+        val customUriStr = storagePreferences.localStorageDirectory.get()
+        if (customUriStr.isNotBlank()) {
+            return try {
+                val uri = customUriStr.toUri()
+                UniFile.fromUri(context, uri)?.takeIf { it.exists() }
+            } catch (_: Exception) {
+                null
+            }
+        }
         return getChildDirectory(LOCAL_SOURCE_PATH)
     }
 
