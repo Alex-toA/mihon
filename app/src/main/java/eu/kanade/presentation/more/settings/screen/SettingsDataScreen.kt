@@ -1,5 +1,4 @@
 package eu.kanade.presentation.more.settings.screen
-
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -74,9 +73,7 @@ import tachiyomi.presentation.core.util.collectAsState
 
 @Serializable
 data object SettingsDataScreen : SearchableSettings {
-
     val restorePreferenceKeyString = MR.strings.label_backup
-
     const val HELP_URL = "https://mihon.app/docs/faq/storage"
 
     @ReadOnlyComposable
@@ -99,11 +96,10 @@ data object SettingsDataScreen : SearchableSettings {
         val context = LocalContext.current
         val backupPreferences = remember { context.appGraph.backupPreferences }
         val storagePreferences = remember { context.appGraph.storagePreferences }
-
         return listOf(
             getStorageLocationPref(storagePreferences = storagePreferences),
+            getLocalSourceStoragePref(storagePreferences = storagePreferences),
             Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.pref_storage_location_info)),
-
             getBackupAndRestoreGroup(backupPreferences = backupPreferences),
             getDataGroup(),
             getExportGroup(),
@@ -115,26 +111,18 @@ data object SettingsDataScreen : SearchableSettings {
         storageDirPref: tachiyomi.core.common.preference.Preference<String>,
     ): ManagedActivityResultLauncher<Uri?, Uri?> {
         val context = LocalContext.current
-
         return rememberLauncherForActivityResult(
             contract = ActivityResultContracts.OpenDocumentTree(),
         ) { uri ->
             if (uri != null) {
                 val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
                     Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-
-                // For some reason InkBook devices do not implement the SAF properly. Persistable URI grants do not
-                // work. However, simply retrieving the URI and using it works fine for these devices. Access is not
-                // revoked after the app is closed or the device is restarted.
-                // This also holds for some Samsung devices. Thus, we simply execute inside of a try-catch block and
-                // ignore the exception if it is thrown.
                 try {
                     context.contentResolver.takePersistableUriPermission(uri, flags)
                 } catch (e: SecurityException) {
                     logcat(LogPriority.ERROR, e)
                     context.toast(MR.strings.file_picker_uri_permission_unsupported)
                 }
-
                 UniFile.fromUri(context, uri)?.let {
                     storageDirPref.set(it.uri.toString())
                 }
@@ -148,11 +136,9 @@ data object SettingsDataScreen : SearchableSettings {
     ): String {
         val context = LocalContext.current
         val storageDir by storageDirPref.collectAsState()
-
         if (storageDir == storageDirPref.defaultValue()) {
             return stringResource(MR.strings.no_location_set)
         }
-
         return remember(storageDir) {
             val file = UniFile.fromUri(context, storageDir.toUri())
             file?.displayablePath
@@ -165,7 +151,6 @@ data object SettingsDataScreen : SearchableSettings {
     ): Preference.PreferenceItem.TextPreference {
         val context = LocalContext.current
         val pickStorageLocation = storageLocationPicker(storagePreferences.baseStorageDirectory)
-
         return Preference.PreferenceItem.TextPreference(
             title = stringResource(MR.strings.pref_storage_location),
             subtitle = storageLocationText(storagePreferences.baseStorageDirectory),
@@ -180,13 +165,30 @@ data object SettingsDataScreen : SearchableSettings {
     }
 
     @Composable
+    private fun getLocalSourceStoragePref(
+        storagePreferences: StoragePreferences,
+    ): Preference.PreferenceItem.TextPreference {
+        val context = LocalContext.current
+        val pickLocalSourceLocation = storageLocationPicker(storagePreferences.localStorageDirectory)
+        return Preference.PreferenceItem.TextPreference(
+            title = "Local source folder",
+            subtitle = storageLocationText(storagePreferences.localStorageDirectory),
+            onClick = {
+                try {
+                    pickLocalSourceLocation.launch(null)
+                } catch (e: ActivityNotFoundException) {
+                    context.toast(MR.strings.file_picker_error)
+                }
+            },
+        )
+    }
+
+    @Composable
     private fun getBackupAndRestoreGroup(backupPreferences: BackupPreferences): Preference.PreferenceGroup {
         val context = LocalContext.current
         val navigator = LocalNavigator.current
         val scope = rememberCoroutineScope()
-
         val lastAutoBackup by backupPreferences.lastAutoBackupTimestamp.collectAsState()
-
         val chooseBackup = rememberLauncherForActivityResult(
             ActivityResultContracts.OpenDocument(),
         ) {
@@ -194,7 +196,6 @@ data object SettingsDataScreen : SearchableSettings {
                 context.toast(MR.strings.file_null_uri_error)
                 return@rememberLauncherForActivityResult
             }
-
             try {
                 context.contentResolver.takePersistableUriPermission(
                     it,
@@ -203,14 +204,11 @@ data object SettingsDataScreen : SearchableSettings {
             } catch (e: SecurityException) {
                 logcat(LogPriority.ERROR, e)
             }
-
             navigator.push(RestoreBackupRoute(it.toString()))
         }
-
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.label_backup),
             preferenceItems = listOf(
-                // Manual actions
                 Preference.PreferenceItem.CustomPreference(
                     title = stringResource(restorePreferenceKeyString),
                 ) {
@@ -253,8 +251,6 @@ data object SettingsDataScreen : SearchableSettings {
                         },
                     )
                 },
-
-                // Automatic backups
                 Preference.PreferenceItem.ListPreference(
                     preference = backupPreferences.backupInterval,
                     entries = mapOf(
@@ -284,13 +280,11 @@ data object SettingsDataScreen : SearchableSettings {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         val libraryPreferences = remember { context.appGraph.libraryPreferences }
-
         val chapterCache = remember { context.appGraph.chapterCache }
         var cacheReadableSizeSema by remember { mutableIntStateOf(0) }
         val cacheReadableSize by produceState("", cacheReadableSizeSema) {
             value = chapterCache.readableSize()
         }
-
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.pref_storage_usage),
             preferenceItems = listOf(
@@ -305,7 +299,6 @@ data object SettingsDataScreen : SearchableSettings {
                         },
                     )
                 },
-
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(MR.strings.pref_clear_chapter_cache),
                     subtitle = stringResource(MR.strings.used_cache, cacheReadableSize),
@@ -343,7 +336,6 @@ data object SettingsDataScreen : SearchableSettings {
                 ),
             )
         }
-
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         val getFavorites = remember { context.appGraph.getFavorites }
@@ -351,7 +343,6 @@ data object SettingsDataScreen : SearchableSettings {
         LaunchedEffect(Unit) {
             favorites = getFavorites.await()
         }
-
         val saveFileLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.CreateDocument("text/csv"),
         ) { uri ->
@@ -371,7 +362,6 @@ data object SettingsDataScreen : SearchableSettings {
                 }
             }
         }
-
         if (showDialog) {
             ColumnSelectionDialog(
                 options = exportOptions,
@@ -382,7 +372,6 @@ data object SettingsDataScreen : SearchableSettings {
                 onDismissRequest = { showDialog = false },
             )
         }
-
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.export),
             preferenceItems = listOf(
@@ -403,7 +392,6 @@ data object SettingsDataScreen : SearchableSettings {
         var titleSelected by remember { mutableStateOf(options.includeTitle) }
         var authorSelected by remember { mutableStateOf(options.includeAuthor) }
         var artistSelected by remember { mutableStateOf(options.includeArtist) }
-
         AlertDialog(
             onDismissRequest = onDismissRequest,
             title = {
@@ -424,7 +412,6 @@ data object SettingsDataScreen : SearchableSettings {
                         )
                         Text(text = stringResource(MR.strings.title))
                     }
-
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
                             checked = authorSelected,
@@ -433,7 +420,6 @@ data object SettingsDataScreen : SearchableSettings {
                         )
                         Text(text = stringResource(MR.strings.author))
                     }
-
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
                             checked = artistSelected,
