@@ -61,6 +61,11 @@ class LocalSource(
     private val json: Json,
     private val xml: XML,
 ) : Source, UnmeteredSource {
+        companion object {
+        const val ID = 0L
+        const val HELP_URL = "https://mihon.app/docs/guides/local-source/"
+        private val LATEST_THRESHOLD = 7.days.inWholeMilliseconds
+    }
     @Suppress("PrivatePropertyName")
     private val PopularFilters = FilterList(OrderBy.Popular(context))
     @Suppress("PrivatePropertyName")
@@ -375,11 +380,6 @@ private fun updateCover(chapter: SChapter, manga: SManga): UniFile? {
         throw e
     }
 }
-    companion object {
-        const val ID = 0L
-        const val HELP_URL = "https://mihon.app/docs/guides/local-source/"
-        private val LATEST_THRESHOLD = 7.days.inWholeMilliseconds
-    }
 }
 fun Manga.isLocal(): Boolean = source == LocalSource.ID
 fun Source.isLocal(): Boolean = id == LocalSource.ID
