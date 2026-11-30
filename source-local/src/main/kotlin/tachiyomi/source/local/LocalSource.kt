@@ -344,43 +344,62 @@ class LocalSource(
                 ?: throw Exception(context.stringResource(MR.strings.chapter_not_found))
 
             val targetFile = if (chapterName.isNullOrBlank()) {
-                // virtual chapter: use manga folder directly
+                // 虚拟单章节：直接返回作品文件夹本身
                 mangaDir
             } else {
                 mangaDir.findFile(chapterName)
             }
 
-            targetFile?.let(Format.Companion::valueOf)
+            return targetFile?.let(Format.Companion::valueOf)
                 ?: throw Exception(context.stringResource(MR.strings.chapter_not_found))
-private fun updateCover(chapter: SChapter, manga: SManga): UniFile? {
-    return try {
-        when (val format = getFormat(chapter)) {
-            is Format.Directory -> {
-                val entry = format.file.listFiles()
-                    ?.sortedWith { f1, f2 ->
-                        f1.name.orEmpty().compareToCaseInsensitiveNaturalOrder(
-                            f2.name.orEmpty(),
-                        )
+        } catch (e: Format.UnknownFormatException) {
+            throw Exception(context.stringResource(MR.strings.local_invalid_format))
+        } catch (e: Exception) {
+            throw e
+        }
+    }
+
+    private fun updateCover(chapter: SChapter, manga: SManga): UniFile? {
+        return try {
+            when (val format = getFormat(chapter)) {
+                is Format.Directory -> {
+                    val entry = format.file.listFiles()
+                        ?.sortedWith { f1, f2 ->
+                            f1.name.orEmpty().compareToCaseInsensitiveNaturalOrder(
+                                f2.name.orEmpty(),
+                            )
+                        }
+                        ?.firstOrNull {
+                            !it.isDirectory && ImageUtil.isImage(it.name) { it.openInputStream() }
+                        }
+
+                    entry?.let { coverManager.update(manga, it.openInputStream()) }
+                }
+                is Format.Archive -> {
+                    format.file.archiveReader(context).use { reader ->
+                        val entry = reader.useEntries { entries ->
+                            entries
+                                .filter { it.isFile && ImageUtil.isImage(it.name) { reader.getInputStream(it.name)!! } }
+                                .sortedWith { f1, f2 -> f1.name.compareToCaseInsensitiveNaturalOrder(f2.name) }
+                                .firstOrNull()
+                        }
+                        entry?.let { coverManager.update(manga, reader.getInputStream(it.name)!!) }
                     }
-                entry?.firstOrNull { file ->
-                    val name = file.name.orEmpty().lowercase()
-                    name.endsWith(".jpg") ||
-                    name.endsWith(".jpeg") ||
-                    name.endsWith(".png") ||
-                    name.endsWith(".webp")
+                }
+                is Format.Epub -> {
+                    format.file.epubReader(context).use { epub ->
+                        val entry = epub.getImagesFromPages().firstOrNull()
+                        entry?.let { coverManager.update(manga, epub.getInputStream(it)!!) }
+                    }
                 }
             }
-            is Format.Archive -> null
-            is Format.Epub -> null
-            else -> null
+        } catch (e: Throwable) {
+            logcat(LogPriority.ERROR, e) { "Error updating cover for ${manga.title}" }
+            null
         }
-    } catch (e: Format.UnknownFormatException) {
-        throw Exception(context.stringResource(MR.strings.local_invalid_format))
-    } catch (e: Exception) {
-        throw e
     }
 }
-}
+
 fun Manga.isLocal(): Boolean = source == LocalSource.ID
 fun Source.isLocal(): Boolean = id == LocalSource.ID
 fun DomainSource.isLocal(): Boolean = id == LocalSource.ID
